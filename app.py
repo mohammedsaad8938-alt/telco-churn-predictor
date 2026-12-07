@@ -1,12 +1,44 @@
 import streamlit as st
 import pandas as pd
-import joblib
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LogisticRegression
 
 st.set_page_config(page_title="Telco Churn Predictor", layout="centered")
 st.title("Telecom Customer Churn Risk Predictor")
 st.write("Adjust customer profile & billing details below to estimate churn probability.")
 
-model = joblib.load("churn_model.joblib")
+@st.cache_resource
+def load_trained_model():
+    url = "https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv"
+    df = pd.read_csv(url)
+    df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce").fillna(0)
+    df = df.drop(columns=["customerID"])
+
+    service_cols = ["OnlineSecurity", "OnlineBackup", "DeviceProtection", "TechSupport", "StreamingTV", "StreamingMovies"]
+    df["NumServices"] = (df[service_cols] == "Yes").sum(axis=1)
+    df["ChargeRatio"] = df["MonthlyCharges"] / (df["TotalCharges"] + 1)
+
+    X = df.drop(columns=["Churn"])
+    y = df["Churn"].map({"Yes": 1, "No": 0})
+
+    num_cols = X.select_dtypes(include=["int64", "float64"]).columns
+    cat_cols = X.select_dtypes(include=["object"]).columns
+
+    prep = ColumnTransformer([
+        ("num", StandardScaler(), num_cols),
+        ("cat", OneHotEncoder(handle_unknown="ignore"), cat_cols)
+    ])
+
+    pipe = Pipeline([
+        ("prep", prep),
+        ("model", LogisticRegression(C=0.5, max_iter=1000, class_weight="balanced"))
+    ])
+    pipe.fit(X, y)
+    return pipe
+
+model = load_trained_model()
 
 col1, col2 = st.columns(2)
 with col1:
